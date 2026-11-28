@@ -666,22 +666,24 @@
 
                 const details = await response.json();
 
-                if (qurbaniSelect) {
-                    qurbaniSelect.value = details.qurbani_included ? '1' : '0';
-                }
+                if (resetAccommodationAssignments) {
+                    if (qurbaniSelect) {
+                        qurbaniSelect.value = details.qurbani_included ? '1' : '0';
+                    }
 
-                if (daysInput) {
-                    daysInput.value = details.days ?? '';
-                }
+                    if (daysInput) {
+                        daysInput.value = details.days ?? '';
+                    }
 
-                if (durationSelect) {
-                    durationSelect.value = details.duration ?? '';
-                }
+                    if (durationSelect) {
+                        durationSelect.value = details.duration ?? '';
+                    }
 
-                setSelectValue(routeSelect, details.route_id ? String(details.route_id) : '');
+                    setSelectValue(routeSelect, details.route_id ? String(details.route_id) : '');
 
-                if (window.AdminForm?.syncTomSelect) {
-                    window.AdminForm.syncTomSelect(routeSelect);
+                    if (window.AdminForm?.syncTomSelect) {
+                        window.AdminForm.syncTomSelect(routeSelect);
+                    }
                 }
 
                 renderAccommodationSlots(details, resetAccommodationAssignments ? {} : savedAccommodationSlots);

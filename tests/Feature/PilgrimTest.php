@@ -337,6 +337,25 @@ test('days and duration default from package and can be overridden per pilgrim',
         ->and($this->package->fresh()->days)->toBe(21);
 });
 
+test('edit form keeps saved days and duration instead of copying the package', function () {
+    $pilgrim = registerPilgrim([
+        'days' => '16',
+        'duration' => PackageDuration::Short->value,
+    ]);
+
+    $this->actingAs($this->user)->get(route('admin.pilgrims.edit', $pilgrim))
+        ->assertOk()
+        ->assertSee('value="16"', false)
+        ->assertSee('value="short" selected', false)
+        ->assertDontSee('value="long" selected', false)
+        ->assertSeeInOrder([
+            'if (resetAccommodationAssignments)',
+            'daysInput.value = details.days',
+            'durationSelect.value = details.duration',
+            'renderAccommodationSlots(details',
+        ], false);
+});
+
 test('admin can update pilgrim days and duration without changing package settings', function () {
     registerPilgrim();
 
