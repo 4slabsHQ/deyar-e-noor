@@ -216,6 +216,7 @@ class PilgrimController extends Controller
         PilgrimPackageRegistrationService $packageRegistrationService,
     ) {
         $data = $request->validated();
+        $shouldSyncAccommodationSlots = $request->exists('accommodation_slots');
         $accommodationSlots = $data['accommodation_slots'] ?? [];
         $package = isset($data['package_id']) ? Package::query()->find($data['package_id']) : null;
         $hajjYear = isset($data['hajj_year']) ? (int) $data['hajj_year'] : (int) $pilgrim->hajj_year;
@@ -269,7 +270,10 @@ class PilgrimController extends Controller
         }
 
         $pilgrim->update($data);
-        $packageRegistrationService->syncAccommodationSlots($pilgrim, $accommodationSlots, $package);
+
+        if ($shouldSyncAccommodationSlots) {
+            $packageRegistrationService->syncAccommodationSlots($pilgrim, $accommodationSlots, $package);
+        }
 
         return redirect()->route('admin.pilgrims.index')->with('success', 'Hajj registration updated successfully.');
     }

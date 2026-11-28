@@ -653,6 +653,30 @@ test('duplicate passport is blocked within the same hajj year', function () {
         ->assertSessionHasErrors('passport_no');
 });
 
+test('updating another field keeps saved accommodation when slots are not submitted', function () {
+    registerPilgrim([
+        'accommodation_slots' => [
+            'makkah_hotel' => [
+                'property_akad_id' => $this->packageRegistrationSetup['makkah_akad']->id,
+                'room_number' => '1205',
+            ],
+        ],
+    ]);
+
+    $pilgrim = Pilgrim::query()->where('passport_no', 'AB1234567')->firstOrFail();
+
+    $this->actingAs($this->user)->put(route('admin.pilgrims.update', $pilgrim), validPilgrimPayload([
+        'passport_no' => $pilgrim->passport_no,
+        'surname' => 'Updated',
+    ]))->assertRedirect(route('admin.pilgrims.index'));
+
+    $pilgrim->refresh()->load('accommodationSlots');
+
+    expect($pilgrim->surname)->toBe('Updated')
+        ->and($pilgrim->accommodationSlots)->toHaveCount(1)
+        ->and($pilgrim->accommodationSlots->first()->room_number)->toBe('1205');
+});
+
 test('package registration details endpoint returns route and accommodation slots', function () {
     $this->actingAs($this->user)
         ->getJson(route('admin.pilgrims.package-registration-details', $this->package))
