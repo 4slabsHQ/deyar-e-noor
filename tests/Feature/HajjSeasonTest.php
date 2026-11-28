@@ -247,8 +247,9 @@ test('pilgrim index lists only active season registrations', function () {
     ]);
 
     $this->actingAs($this->admin)
-        ->get(route('admin.pilgrims.index'))
+        ->getJson(route('admin.pilgrims.data'))
         ->assertOk()
+        ->assertJsonPath('recordsTotal', 1)
         ->assertSee('ActiveYearPilgrim')
         ->assertDontSee('ArchivedYearPilgrim');
 });

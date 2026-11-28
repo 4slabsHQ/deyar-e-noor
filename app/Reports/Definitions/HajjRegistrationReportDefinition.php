@@ -13,6 +13,7 @@ use App\Models\Pilgrim;
 use App\Reports\Concerns\ResolvesPilgrimPackageReportColumns;
 use App\Reports\Contracts\ReportDefinition;
 use App\Services\HajjSeasonService;
+use App\Services\ImageThumbnailService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use InvalidArgumentException;
@@ -312,7 +313,7 @@ class HajjRegistrationReportDefinition implements ReportDefinition
     private function resolveColumnValue(Pilgrim $pilgrim, string $column): string|int|null
     {
         return match ($column) {
-            'picture' => $pilgrim->photo_url,
+            'picture' => app(ImageThumbnailService::class)->url($pilgrim->photo_path) ?? $pilgrim->photo_url,
             'hajj_year' => (string) $pilgrim->hajj_year,
             'entry_date' => $pilgrim->entry_date?->format('d M Y'),
             'family_code' => $pilgrim->family_code,

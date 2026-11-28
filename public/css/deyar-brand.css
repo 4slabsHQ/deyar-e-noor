@@ -1276,3 +1276,26 @@
 .text-info {
     color: var(--deyar-info) !important;
 }
+
+#main-wrapper {
+    opacity: 1;
+}
+
+#preloader {
+    display: none;
+}
+
+.dataTables_processing {
+    display: none !important;
+}
+
+.dlabnav .metismenu > li > ul {
+    display: none;
+    height: auto !important;
+    transition: none !important;
+    overflow: visible;
+}
+
+.dlabnav .metismenu > li > a[aria-expanded="true"] + ul {
+    display: block;
+}

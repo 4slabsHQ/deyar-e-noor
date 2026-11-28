@@ -1,11 +1,7 @@
 ﻿<script src="{{ asset('vendor/global/global.min.js') }}"></script>
-<script src="{{ asset('vendor/chart.js/Chart.bundle.min.js') }}"></script>
-<script src="{{ asset('vendor/apexchart/apexchart.js') }}"></script>
-<script src="{{ asset('vendor/peity/jquery.peity.min.js') }}"></script>
-<script src="{{ asset('vendor/owl-carousel/owl.carousel.js') }}"></script>
 
 <script src="{{ asset('vendor/datatables/js/jquery.dataTables.min.js') }}"></script>
-<script src="{{ asset('js/app-datatables.js') }}?v=6"></script>
+<script src="{{ asset('js/app-datatables.js') }}?v=8"></script>
 
 <script src="{{ asset('vendor/tom-select/js/tom-select.complete.min.js') }}"></script>
 <script src="{{ asset('js/admin-form.js') }}?v=16"></script>

@@ -20,6 +20,27 @@
             options.scrollX = true;
         }
 
+        if ($table.data('serverSide') || $table.data('server-side')) {
+            var text = $.fn.dataTable.render.text();
+
+            options.serverSide = true;
+            options.processing = false;
+            options.ajax = $table.data('ajaxUrl') || $table.data('ajax-url');
+            options.order = [];
+            options.columns = [
+                { data: 'photo', orderable: false, searchable: false },
+                { data: 'family_code', render: text, className: 'fw-medium' },
+                { data: 'full_name', render: text },
+                { data: 'passport_no', render: text },
+                { data: 'company', render: text },
+                { data: 'package', render: text },
+                { data: 'pod', render: text },
+                { data: 'hajj_year', render: text },
+                { data: 'entered_by', render: text },
+                { data: 'actions', orderable: false, searchable: false },
+            ];
+        }
+
         if ($table.hasClass('report-results-table')) {
             options.scrollX = true;
             options.autoWidth = true;

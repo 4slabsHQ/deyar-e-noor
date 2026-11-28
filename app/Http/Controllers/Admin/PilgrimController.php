@@ -15,14 +15,18 @@ use App\Models\Package;
 use App\Models\Pilgrim;
 use App\Models\RoomType;
 use App\Models\Route;
+use App\Models\User;
 use App\Models\WarisRelation;
 use App\Services\HajjSeasonService;
+use App\Services\ImageThumbnailService;
 use App\Services\PilgrimPackageRegistrationService;
 use App\Services\PilgrimService;
 use App\Support\SeasonValidation;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -38,13 +42,74 @@ class PilgrimController extends Controller
 
     public function index()
     {
-        $pilgrims = Pilgrim::query()
-            ->where('hajj_year', $this->activeHajjYear())
-            ->with(['company', 'package', 'podCity', 'creator'])
-            ->latest()
+        return view('admin.pilgrims.index');
+    }
+
+    public function data(Request $request): JsonResponse
+    {
+        $yearQuery = Pilgrim::query()->where('hajj_year', $this->activeHajjYear());
+        $filteredQuery = clone $yearQuery;
+        $this->applyPilgrimIndexSearch($filteredQuery, trim((string) $request->input('search.value', '')));
+
+        $recordsTotal = (clone $yearQuery)->count();
+        $recordsFiltered = (clone $filteredQuery)->count();
+
+        $this->applyPilgrimIndexOrder($filteredQuery, $request);
+
+        $length = (int) $request->input('length', 10);
+        $length = $length >= 1 && $length <= 100 ? $length : 10;
+        $start = max(0, (int) $request->input('start', 0));
+
+        $pilgrims = $filteredQuery
+            ->select([
+                'id',
+                'hajj_year',
+                'family_code',
+                'full_name',
+                'passport_no',
+                'photo_path',
+                'company_id',
+                'package_id',
+                'pod_city_id',
+                'created_by',
+                'created_at',
+            ])
+            ->with(['company:id,name', 'package:id,name', 'podCity:id,name', 'creator:id,name'])
+            ->skip($start)
+            ->take($length)
             ->get();
 
-        return view('admin.pilgrims.index', compact('pilgrims'));
+        return response()->json([
+            'draw' => (int) $request->input('draw'),
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data' => $pilgrims->map(fn (Pilgrim $pilgrim): array => [
+                'photo' => $this->pilgrimIndexPhotoCell($pilgrim),
+                'family_code' => $pilgrim->family_code,
+                'full_name' => $pilgrim->full_name,
+                'passport_no' => $pilgrim->passport_no,
+                'company' => $pilgrim->company?->name,
+                'package' => $pilgrim->package?->name,
+                'pod' => $pilgrim->podCity?->name,
+                'hajj_year' => $pilgrim->hajj_year,
+                'entered_by' => $pilgrim->creator?->name ?? '—',
+                'actions' => Blade::render('<x-admin.table-actions
+                    :view-route="$viewRoute"
+                    :edit-route="$editRoute"
+                    :delete-route="$deleteRoute"
+                    :delete-preview-route="$deletePreviewRoute"
+                    view-title="View registration"
+                    view-permission="pilgrims.view"
+                    edit-permission="pilgrims.update"
+                    delete-permission="pilgrims.delete"
+                />', [
+                    'viewRoute' => route('admin.pilgrims.show', $pilgrim),
+                    'editRoute' => route('admin.pilgrims.edit', $pilgrim),
+                    'deleteRoute' => route('admin.pilgrims.destroy', $pilgrim),
+                    'deletePreviewRoute' => route('admin.pilgrims.deletion-preview', $pilgrim),
+                ]),
+            ])->all(),
+        ]);
     }
 
     public function show(Pilgrim $pilgrim)
@@ -304,7 +369,7 @@ class PilgrimController extends Controller
     {
         foreach (array_values(self::DOCUMENT_FIELDS) as $column) {
             if ($pilgrim->{$column}) {
-                Storage::disk('public')->delete($pilgrim->{$column});
+                $this->deleteStoredUpload($column, $pilgrim->{$column});
             }
         }
 
@@ -343,7 +408,7 @@ class PilgrimController extends Controller
 
             if ($request->boolean($removeKey)) {
                 if ($pilgrim?->{$column}) {
-                    Storage::disk('public')->delete($pilgrim->{$column});
+                    $this->deleteStoredUpload($column, $pilgrim->{$column});
                 }
 
                 $data[$column] = null;
@@ -351,7 +416,7 @@ class PilgrimController extends Controller
 
             if ($request->hasFile($input)) {
                 if ($pilgrim?->{$column}) {
-                    Storage::disk('public')->delete($pilgrim->{$column});
+                    $this->deleteStoredUpload($column, $pilgrim->{$column});
                 }
 
                 $data[$column] = $request->file($input)->store('pilgrims', 'public');
@@ -359,6 +424,88 @@ class PilgrimController extends Controller
 
             unset($data[$input], $data[$removeKey]);
         }
+    }
+
+    /** @param  Builder<Pilgrim>  $query */
+    private function applyPilgrimIndexSearch(Builder $query, string $term): void
+    {
+        if ($term === '') {
+            return;
+        }
+
+        $like = '%'.addcslashes($term, '%_\\').'%';
+
+        $query->where(function (Builder $query) use ($like): void {
+            $query->where('family_code', 'like', $like)
+                ->orWhere('full_name', 'like', $like)
+                ->orWhere('passport_no', 'like', $like)
+                ->orWhere('hajj_year', 'like', $like)
+                ->orWhereHas('company', fn (Builder $company) => $company->where('name', 'like', $like))
+                ->orWhereHas('package', fn (Builder $package) => $package->where('name', 'like', $like))
+                ->orWhereHas('podCity', fn (Builder $city) => $city->where('name', 'like', $like))
+                ->orWhereHas('creator', fn (Builder $creator) => $creator->where('name', 'like', $like));
+        });
+    }
+
+    /** @param  Builder<Pilgrim>  $query */
+    private function applyPilgrimIndexOrder(Builder $query, Request $request): void
+    {
+        $column = $request->input('order.0.column');
+        $direction = strtolower((string) $request->input('order.0.dir')) === 'desc' ? 'desc' : 'asc';
+
+        $columns = [
+            1 => 'family_code',
+            2 => 'full_name',
+            3 => 'passport_no',
+            7 => 'hajj_year',
+        ];
+
+        if (is_numeric($column) && isset($columns[(int) $column])) {
+            $query->orderBy($columns[(int) $column], $direction)->orderBy('id');
+
+            return;
+        }
+
+        $relations = [
+            4 => [Company::class, 'company_id'],
+            5 => [Package::class, 'package_id'],
+            6 => [City::class, 'pod_city_id'],
+            8 => [User::class, 'created_by'],
+        ];
+
+        if (is_numeric($column) && isset($relations[(int) $column])) {
+            [$model, $foreignKey] = $relations[(int) $column];
+            $table = (new $model)->getTable();
+
+            $query->orderBy(
+                $model::query()->select('name')->whereColumn($table.'.id', 'pilgrims.'.$foreignKey),
+                $direction,
+            )->orderBy('id');
+
+            return;
+        }
+
+        $query->latest('created_at')->orderByDesc('id');
+    }
+
+    private function deleteStoredUpload(string $column, string $path): void
+    {
+        if ($column === 'photo_path') {
+            app(ImageThumbnailService::class)->delete($path);
+        }
+
+        Storage::disk('public')->delete($path);
+    }
+
+    private function pilgrimIndexPhotoCell(Pilgrim $pilgrim): string
+    {
+        $url = app(ImageThumbnailService::class)->url($pilgrim->photo_path) ?? $pilgrim->photo_url;
+
+        if ($url) {
+            return '<img src="'.e($url).'" alt="'.e($pilgrim->full_name ?? 'Pilgrim photo').'" class="rounded" width="40" height="40" style="object-fit: cover;" loading="lazy">';
+        }
+
+        return '<span class="d-inline-flex align-items-center justify-content-center rounded bg-light text-muted" style="width: 40px; height: 40px; font-size: 0.65rem; border: 1px solid #dee2e6;" aria-hidden="true">—</span>';
     }
 
     /** @return array<string, mixed> */

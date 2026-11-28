@@ -135,8 +135,19 @@ test('pilgrim index shows who entered the registration', function () {
     $this->actingAs($this->user)->get(route('admin.pilgrims.index'))
         ->assertOk()
         ->assertSee('Entered By', false)
-        ->assertSee($this->user->name, false)
-        ->assertSee($pilgrim->passport_no, false);
+        ->assertDontSee($pilgrim->passport_no, false);
+
+    $this->actingAs($this->user)->getJson(route('admin.pilgrims.data', [
+        'draw' => 1,
+        'start' => 0,
+        'length' => 10,
+    ]))->assertOk()
+        ->assertJsonPath('recordsTotal', 1)
+        ->assertJsonPath('data.0.passport_no', $pilgrim->passport_no)
+        ->assertJsonPath('data.0.entered_by', $this->user->name)
+        ->assertJsonPath('data.0.company', 'Deyar-e-Noor')
+        ->assertJsonPath('data.0.package', 'Economy')
+        ->assertJsonPath('data.0.pod', 'Lahore');
 });
 
 test('admin can save optional comments on pilgrim registration', function () {
@@ -463,12 +474,80 @@ test('pilgrim index lists all registrations for datatables', function () {
         'hajj_year' => $this->hajjYear,
     ]);
 
-    $response = $this->actingAs($this->user)->get(route('admin.pilgrims.index'))
-        ->assertOk();
+    $this->actingAs($this->user)->get(route('admin.pilgrims.index'))
+        ->assertOk()
+        ->assertDontSee($pilgrims->first()->passport_no, false);
 
-    foreach ($pilgrims as $pilgrim) {
-        $response->assertSee($pilgrim->passport_no, false);
-    }
+    $data = $this->actingAs($this->user)->getJson(route('admin.pilgrims.data', [
+        'draw' => 1,
+        'start' => 0,
+        'length' => 100,
+    ]))->assertOk()
+        ->assertJsonPath('recordsTotal', 20)
+        ->assertJsonPath('recordsFiltered', 20)
+        ->json('data');
+
+    expect(collect($data)->pluck('passport_no')->sort()->values()->all())
+        ->toBe($pilgrims->pluck('passport_no')->sort()->values()->all())
+        ->and($this->actingAs($this->user)->getJson(route('admin.pilgrims.data', [
+            'length' => 500,
+        ]))->json('data'))->toHaveCount(10);
+});
+
+test('pilgrim index data searches sorts and pages the active season only', function () {
+    registerPilgrim(['passport_no' => 'AB1111111', 'given_name' => 'Alpha']);
+    registerPilgrim(['passport_no' => 'AB2222222', 'given_name' => 'Bravo']);
+
+    $removed = registerPilgrim(['passport_no' => 'AB3333333', 'given_name' => 'Removed']);
+    $removed->delete();
+
+    Pilgrim::factory()->create([
+        'form_owner_id' => $this->formOwner->id,
+        'company_id' => $this->company->id,
+        'maktab_category_id' => $this->maktabCategory->id,
+        'package_id' => $this->package->id,
+        'care_off_id' => $this->careOff->id,
+        'pod_city_id' => $this->city->id,
+        'room_type_id' => $this->roomType->id,
+        'mehram_relation_id' => $this->mehramRelation->id,
+        'waris_relation_id' => $this->warisRelation->id,
+        'hajj_year' => $this->hajjYear - 1,
+        'passport_no' => 'OLD111111',
+        'full_name' => 'Old Season',
+        'family_code' => 'OLD-01-S',
+    ]);
+
+    $this->actingAs($this->user)->getJson(route('admin.pilgrims.data', [
+        'search' => ['value' => 'AB2222222'],
+        'length' => 10,
+    ]))->assertOk()
+        ->assertJsonPath('recordsTotal', 2)
+        ->assertJsonPath('recordsFiltered', 1)
+        ->assertJsonPath('data.0.passport_no', 'AB2222222');
+
+    $this->actingAs($this->user)->getJson(route('admin.pilgrims.data', [
+        'search' => ['value' => '%'],
+        'length' => 10,
+    ]))->assertOk()
+        ->assertJsonPath('recordsFiltered', 0);
+
+    $sorted = $this->actingAs($this->user)->getJson(route('admin.pilgrims.data', [
+        'order' => [['column' => 3, 'dir' => 'asc']],
+        'length' => 10,
+    ]))->assertOk()->json('data');
+
+    expect(collect($sorted)->pluck('passport_no')->all())->toBe(['AB1111111', 'AB2222222']);
+
+    $page = $this->actingAs($this->user)->getJson(route('admin.pilgrims.data', [
+        'start' => 1,
+        'length' => 1,
+        'order' => [['column' => 3, 'dir' => 'asc']],
+    ]))->assertOk()
+        ->assertJsonPath('recordsFiltered', 2)
+        ->json('data');
+
+    expect($page)->toHaveCount(1)
+        ->and($page[0]['passport_no'])->toBe('AB2222222');
 });
 
 test('pilgrim family code preview returns single code', function () {
@@ -1216,12 +1295,35 @@ test('deletion preview shows registration details family impact and flights', fu
 test('pilgrims index includes delete preview modal assets', function () {
     registerPilgrim(['passport_no' => 'AB1111111']);
 
+    $pilgrim = Pilgrim::query()->where('passport_no', 'AB1111111')->firstOrFail();
+
     $this->actingAs($this->user)
         ->get(route('admin.pilgrims.index'))
         ->assertOk()
         ->assertSee('pilgrim-delete-modal', false)
         ->assertSee('pilgrim-delete.js', false)
-        ->assertSee(route('admin.pilgrims.deletion-preview', Pilgrim::query()->first()), false);
+        ->assertSee(route('admin.pilgrims.data'), false);
+
+    $actions = $this->actingAs($this->user)->getJson(route('admin.pilgrims.data'))
+        ->assertOk()
+        ->json('data.0.actions');
+
+    expect($actions)
+        ->toContain(route('admin.pilgrims.show', $pilgrim))
+        ->toContain(route('admin.pilgrims.edit', $pilgrim))
+        ->toContain(route('admin.pilgrims.deletion-preview', $pilgrim));
+
+    $viewer = User::factory()->create();
+    $viewer->givePermissionTo('pilgrims.view');
+
+    $viewOnlyActions = $this->actingAs($viewer)->getJson(route('admin.pilgrims.data'))
+        ->assertOk()
+        ->json('data.0.actions');
+
+    expect($viewOnlyActions)
+        ->toContain(route('admin.pilgrims.show', $pilgrim))
+        ->not->toContain(route('admin.pilgrims.edit', $pilgrim))
+        ->not->toContain('data-pilgrim-delete-trigger');
 });
 
 test('deleting a pilgrim removes flight assignments', function () {

@@ -15,6 +15,22 @@ beforeEach(function () {
     $this->seed(RolesAndPermissionsSeeder::class);
 });
 
+test('admin pages skip unused chart libraries', function () {
+    $user = User::factory()->create();
+    $user->assignRole('Super Admin');
+
+    $this->actingAs($user)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('vendor/chart.js/Chart.bundle.min.js', false)
+        ->assertDontSee('vendor/apexchart/apexchart.js', false)
+        ->assertDontSee('vendor/peity/jquery.peity.min.js', false)
+        ->assertDontSee('vendor/owl-carousel/owl.carousel.js', false)
+        ->assertSee('vendor/datatables/js/jquery.dataTables.min.js', false)
+        ->assertSee('vendor/tom-select/js/tom-select.complete.min.js', false)
+        ->assertSee('js/custom.min.js', false);
+});
+
 test('guests are redirected to the login page', function () {
     $this->get(route('dashboard'))->assertRedirect(route('login'));
 });
